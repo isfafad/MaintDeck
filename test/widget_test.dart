@@ -39,9 +39,9 @@ void main() {
     await tester.tap(sampleBtn);
     await tester.pumpAndSettle();
 
-    // Verify sample counts appear on Dashboard (3 Wi-Fi APs, 1/1 Project).
+    // Verify sample counts appear on Dashboard (3 Wi-Fi APs, 2/9 active distribution categories).
     expect(find.text('3'), findsOneWidget);
-    expect(find.text('1/1'), findsOneWidget);
+    expect(find.text('2/9'), findsOneWidget);
 
     Finder navTab(String label) => find.descendant(
       of: find.byType(NavigationBar),
@@ -69,12 +69,14 @@ void main() {
     await tester.pump();
     expect(find.text('WifiKerja#2026'), findsOneWidget);
 
-    // Navigate to Project tab.
+    // Navigate to Project (Distribusi) tab and verify categories appear while legacy projects stay hidden.
     await tester.tap(navTab('Project'));
     await tester.pumpAndSettle();
+    expect(find.text('Distribusi Kegiatan Logbook'), findsOneWidget);
+    expect(find.text('Project Web/Aplikasi'), findsOneWidget);
     expect(
       find.text('Penataan Ulang 4 Wi-Fi Access Point Kantor'),
-      findsOneWidget,
+      findsNothing,
     );
   });
 }

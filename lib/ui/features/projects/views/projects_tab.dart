@@ -1,243 +1,440 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
-import '../../../../domain/models/project_entry.dart';
+import '../../../../domain/models/logbook_distribution.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/sync_status_badge.dart';
+import '../../github_sync/views/github_settings_view.dart';
 import '../../logbook/view_models/logbook_view_model.dart';
-import 'project_detail_view.dart';
-import 'project_form_sheet.dart';
+import 'distribution_detail_views.dart';
 
-/// Displays documented projects with visual completion progress bars.
-class ProjectsTab extends StatefulWidget {
+/// Bottom Navigation `Project` tab displaying automatic logbook activity
+/// distribution across all 9 categories (with old saved projects backed up & hidden).
+class ProjectsTab extends StatelessWidget {
   const ProjectsTab({super.key, required this.viewModel});
 
   final LogbookViewModel viewModel;
 
-  @override
-  State<ProjectsTab> createState() => _ProjectsTabState();
-}
-
-class _ProjectsTabState extends State<ProjectsTab> {
-  ProjectStatus? _selectedFilter;
+  Future<void> _syncFromTxt(BuildContext context) async {
+    if (!viewModel.githubSettings.isConfigured) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => GithubSettingsView(viewModel: viewModel),
+        ),
+      );
+      return;
+    }
+    final res = await viewModel.pullDailyLogsFromRemoteTxt();
+    if (!context.mounted) return;
+    if (res != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Distribusi diperbarui dari ${res.syncedFromTxt} tanggal .txt.',
+          ),
+        ),
+      );
+    } else if (viewModel.errorMessage != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(viewModel.errorMessage!),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: widget.viewModel,
+      listenable: viewModel,
       builder: (context, _) {
-        final projects = widget.viewModel.projects.where((p) {
-          if (_selectedFilter == null) return true;
-          return p.status == _selectedFilter;
-        }).toList();
+        final summary = viewModel.distributionSummary;
+        final colorScheme = Theme.of(context).colorScheme;
+        final isSyncing = viewModel.isSyncing;
 
-        return Column(
-          children: [
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              child: Row(
-                children: [
-                  FilterChip(
-                    label: const Text('Semua'),
-                    selected: _selectedFilter == null,
-                    onSelected: (_) => setState(() => _selectedFilter = null),
+        return RefreshIndicator(
+          onRefresh: () => _syncFromTxt(context),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+            children: [
+              // Summary header card
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [AppTheme.deepNavy, AppTheme.primaryIndigo],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
                   ),
-                  const SizedBox(width: 8),
-                  ...ProjectStatus.values.map(
-                    (status) => Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: FilterChip(
-                        label: Text(status.label),
-                        selected: _selectedFilter == status,
-                        onSelected: (_) =>
-                            setState(() => _selectedFilter = status),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: projects.isEmpty
-                  ? EmptyStateView(
-                      icon: Icons.assignment_turned_in_outlined,
-                      title: 'Belum ada project',
-                      subtitle:
-                          'Catat project yang sedang berjalan maupun yang sudah tuntas, lengkap dengan kronologi pengerjaan dan daftar hasil yang dituntaskan.',
-                      actionLabel: 'Tambah Project',
-                      onAction: () => ProjectFormSheet.show(
-                        context,
-                        viewModel: widget.viewModel,
-                      ),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
-                      itemCount: projects.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      itemBuilder: (context, index) {
-                        final project = projects[index];
-                        return _ProjectCard(
-                          project: project,
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => ProjectDetailView(
-                                projectId: project.id,
-                                viewModel: widget.viewModel,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withAlpha(32),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(
+                            Icons.hub_rounded,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Distribusi Kegiatan Logbook',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15.5,
+                                ),
                               ),
+                              Text(
+                                'Screening otomatis dari seluruh tanggal Logbook',
+                                style: TextStyle(
+                                  color: Colors.white.withAlpha(205),
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.white.withAlpha(38),
+                            foregroundColor: Colors.white,
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                          ),
+                          onPressed: isSyncing
+                              ? null
+                              : () => _syncFromTxt(context),
+                          icon: isSyncing
+                              ? const SizedBox(
+                                  width: 13,
+                                  height: 13,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.sync_rounded, size: 15),
+                          label: const Text(
+                            'Sync .txt',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _HeroMetric(
+                            value: '${summary.totalLogbookDates}',
+                            label: 'Tanggal Logbook',
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _HeroMetric(
+                            value: '${summary.categorizedActivities}',
+                            label: 'Uraian Terpetakan',
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _HeroMetric(
+                            value:
+                                '${summary.activeCategoryCount}/${LogbookDistributionCategory.values.length}',
+                            label: 'Kategori Terisi',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              // 9 Distribution Category Cards
+              ...LogbookDistributionCategory.values.map((category) {
+                final bucket = summary.bucketFor(category);
+                final style = DistributionCategoryStyle.of(category);
+                final isWeb = category.isWebProject;
+
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _DistributionCategoryCard(
+                    category: category,
+                    style: style,
+                    totalActivities: bucket.totalActivities,
+                    uniqueDates: bucket.uniqueDatesCount,
+                    extraBadge: isWeb
+                        ? '${summary.webSystemBuckets.length} sistem'
+                        : null,
+                    onTap: () {
+                      if (isWeb) {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => WebProjectsDistributionView(
+                              viewModel: viewModel,
                             ),
                           ),
                         );
-                      },
+                      } else {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => DistributionCategoryDetailView(
+                              category: category,
+                              viewModel: viewModel,
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                );
+              }),
+              // Uncategorized bucket (only shown if any activity lines didn't match yet)
+              if (summary.uncategorizedItems.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Card(
+                  child: ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20),
                     ),
-            ),
-          ],
+                    leading: Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.help_outline_rounded,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    title: const Text(
+                      'Belum Terkategori',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                      ),
+                    ),
+                    subtitle: Text(
+                      '${summary.uncategorizedItems.length} uraian kegiatan belum masuk kategori — ketuk untuk pilah manual',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => UncategorizedDistributionView(
+                          viewModel: viewModel,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
         );
       },
     );
   }
 }
 
-class _ProjectCard extends StatelessWidget {
-  const _ProjectCard({required this.project, required this.onTap});
+class _HeroMetric extends StatelessWidget {
+  const _HeroMetric({required this.value, required this.label});
 
-  final ProjectEntry project;
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white.withAlpha(26),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            value,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w900,
+              fontSize: 17,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: Colors.white.withAlpha(210),
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DistributionCategoryCard extends StatelessWidget {
+  const _DistributionCategoryCard({
+    required this.category,
+    required this.style,
+    required this.totalActivities,
+    required this.uniqueDates,
+    this.extraBadge,
+    required this.onTap,
+  });
+
+  final LogbookDistributionCategory category;
+  final DistributionCategoryStyle style;
+  final int totalActivities;
+  final int uniqueDates;
+  final String? extraBadge;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final dateFmt = DateFormat('dd MMM yyyy');
-    final totalDone = project.completedAccomplishmentsCount;
-    final totalItems = project.accomplishments.length;
-    final double progress = totalItems == 0
-        ? (project.status == ProjectStatus.completed ? 1.0 : 0.0)
-        : totalDone / totalItems;
-
-    final Color statusColor = switch (project.status) {
-      ProjectStatus.completed => AppTheme.accentEmerald,
-      ProjectStatus.inProgress => AppTheme.primaryIndigo,
-      ProjectStatus.planned => const Color(0xFF64748B),
-      ProjectStatus.onHold => AppTheme.accentAmber,
-    };
+    final hasItems = totalActivities > 0;
 
     return Card(
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
+          padding: const EdgeInsets.all(14),
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: statusColor.withAlpha(24),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      project.status.label,
-                      style: TextStyle(
-                        fontSize: 11,
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: hasItems
+                      ? style.color.withAlpha(26)
+                      : colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  style.icon,
+                  color: hasItems ? style.color : colorScheme.onSurfaceVariant,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      category.title,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w800,
-                        color: statusColor,
+                        height: 1.25,
                       ),
                     ),
-                  ),
-                  const Spacer(),
-                  Icon(
-                    Icons.calendar_today_outlined,
-                    size: 13,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    dateFmt.format(project.startDate),
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
+                    const SizedBox(height: 4),
+                    Text(
+                      category.subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        height: 1.3,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                project.title,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.2,
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        if (extraBadge != null)
+                          _CountChip(
+                            label: extraBadge!,
+                            color: AppTheme.primaryIndigo,
+                          ),
+                        _CountChip(
+                          label: '$totalActivities kegiatan',
+                          color: hasItems
+                              ? style.color
+                              : colorScheme.onSurfaceVariant,
+                        ),
+                        _CountChip(
+                          label: '$uniqueDates tanggal',
+                          color: hasItems
+                              ? AppTheme.accentEmerald
+                              : colorScheme.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                '${project.clientOrSite} • ${project.category}',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              const SizedBox(width: 4),
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Icon(
+                  Icons.chevron_right_rounded,
                   color: colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
                 ),
-              ),
-              if (project.summary.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  project.summary,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodyMedium?.copyWith(height: 1.4),
-                ),
-              ],
-              const SizedBox(height: 14),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(999),
-                child: LinearProgressIndicator(
-                  value: progress,
-                  minHeight: 7,
-                  backgroundColor: statusColor.withAlpha(28),
-                  valueColor: AlwaysStoppedAnimation<Color>(statusColor),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Icon(
-                    Icons.task_alt_rounded,
-                    size: 15,
-                    color: statusColor,
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    '$totalDone/$totalItems dituntaskan',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: statusColor,
-                    ),
-                  ),
-                  const Spacer(),
-                  Icon(
-                    Icons.timeline_rounded,
-                    size: 15,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    '${project.timelineLogs.length} log progres',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CountChip extends StatelessWidget {
+  const _CountChip({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withAlpha(24),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: color,
         ),
       ),
     );

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../../../domain/models/logbook_distribution.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/sync_status_badge.dart';
 import '../../github_sync/views/github_settings_view.dart';
@@ -8,7 +9,6 @@ import '../../logbook/view_models/logbook_view_model.dart';
 import '../../logbook/views/daily_logbook_form_sheet.dart';
 import '../../maintenance/views/maintenance_form_sheet.dart';
 import '../../networks/views/network_form_sheet.dart';
-import '../../projects/views/project_form_sheet.dart';
 
 /// Rich Bento-style overview dashboard for MaintDeck.
 class DashboardTab extends StatelessWidget {
@@ -31,10 +31,10 @@ class DashboardTab extends StatelessWidget {
       builder: (context, _) {
         final settings = viewModel.githubSettings;
         final pending = viewModel.pendingSyncCount;
+        final distribution = viewModel.distributionSummary;
         final isEmptyAll =
             viewModel.dailyLogs.isEmpty &&
             viewModel.networks.isEmpty &&
-            viewModel.projects.isEmpty &&
             viewModel.maintenanceLogs.isEmpty;
 
         return ListView(
@@ -95,11 +95,11 @@ class DashboardTab extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: _BentoStatCard(
-                    icon: Icons.verified_rounded,
+                    icon: Icons.hub_rounded,
                     accent: AppTheme.accentEmerald,
-                    label: 'Project',
+                    label: 'Distribusi',
                     value:
-                        '${viewModel.completedProjectsCount}/${viewModel.projects.length}',
+                        '${distribution.activeCategoryCount}/${LogbookDistributionCategory.values.length}',
                     onTap: () => onNavigateTab(3),
                   ),
                 ),
@@ -143,12 +143,11 @@ class DashboardTab extends StatelessWidget {
               children: [
                 Expanded(
                   child: _QuickActionTile(
-                    icon: Icons.rocket_launch_rounded,
+                    icon: Icons.hub_rounded,
                     color: AppTheme.accentViolet,
-                    title: 'Project Baru',
-                    subtitle: 'Progres & Tuntas',
-                    onTap: () =>
-                        ProjectFormSheet.show(context, viewModel: viewModel),
+                    title: 'Distribusi',
+                    subtitle: 'Rekap 9 kategori',
+                    onTap: () => onNavigateTab(3),
                   ),
                 ),
                 const SizedBox(width: 10),

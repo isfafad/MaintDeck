@@ -3,25 +3,31 @@ import 'package:uuid/uuid.dart';
 
 import '../../../../data/repositories/logbook_repository.dart';
 import '../../../../data/services/github_api_service.dart';
+import '../../../../data/services/logbook_distribution_service.dart';
 import '../../../../data/services/maganghub_formatter.dart';
 import '../../../../domain/models/daily_logbook_entry.dart';
 import '../../../../domain/models/github_settings.dart';
 import '../../../../domain/models/logbook_bundle.dart';
+import '../../../../domain/models/logbook_distribution.dart';
 import '../../../../domain/models/maintenance_log.dart';
 import '../../../../domain/models/network_entry.dart';
 import '../../../../domain/models/project_entry.dart';
 import '../../../../domain/models/sync_status.dart';
 
-/// ViewModel coordinating MaintDeck logbook state, Wi-Fi AP vault, and GitHub push.
+/// ViewModel coordinating MaintDeck logbook state, Wi-Fi AP vault, distribution, and GitHub push.
 class LogbookViewModel extends ChangeNotifier {
   LogbookViewModel({
     required LogbookRepository repository,
     MaganghubLogbookFormatter? formatter,
+    LogbookDistributionService? distributionService,
   }) : _repository = repository,
-       _formatter = formatter ?? MaganghubLogbookFormatter();
+       _formatter = formatter ?? MaganghubLogbookFormatter(),
+       _distributionService =
+           distributionService ?? LogbookDistributionService();
 
   final LogbookRepository _repository;
   final MaganghubLogbookFormatter _formatter;
+  final LogbookDistributionService _distributionService;
   static const Uuid _uuid = Uuid();
 
   bool _isLoading = false;
@@ -38,6 +44,7 @@ class LogbookViewModel extends ChangeNotifier {
 
   List<DailyLogbookEntry>? _cachedDailyLogs;
   List<MaintenanceLog>? _cachedMaintenanceLogs;
+  LogbookDistributionSummary? _cachedDistribution;
   int? _cachedPendingCount;
   LogbookBundle? _lastCachedBundle;
 
@@ -56,12 +63,32 @@ class LogbookViewModel extends ChangeNotifier {
     final sortedMaint = [...current.maintenanceLogs]
       ..sort((a, b) => b.performedAt.compareTo(a.performedAt));
     _cachedMaintenanceLogs = List.unmodifiable(sortedMaint);
+
+    _cachedDistribution = _distributionService.buildDistribution(
+      dailyLogs: sortedDaily,
+      configuredSystems: current.webSystems,
+      manualOverrides: current.distributionOverrides,
+    );
   }
 
   List<DailyLogbookEntry> get dailyLogs {
     _ensureCacheFresh();
     return _cachedDailyLogs!;
   }
+
+  LogbookDistributionSummary get distributionSummary {
+    _ensureCacheFresh();
+    return _cachedDistribution!;
+  }
+
+  List<WebAppSystemDefinition> get configuredWebSystems => List.unmodifiable(
+    _repository.bundle.webSystems.isNotEmpty
+        ? _repository.bundle.webSystems
+        : LogbookDistributionService.defaultWebSystems,
+  );
+
+  List<ProjectEntry> get archivedProjects =>
+      List.unmodifiable(_repository.bundle.archivedProjects);
 
   List<NetworkEntry> get networks =>
       List.unmodifiable(_repository.bundle.networks);
@@ -151,6 +178,15 @@ class LogbookViewModel extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     }
+
+    // Silently refresh all dates from remote .txt in the background when GitHub is configured.
+    if (githubSettings.isConfigured) {
+      final token = await _repository.readGithubToken();
+      if (token != null && token.trim().isNotEmpty) {
+        // Fire-and-forget so startup stays instant and offline-first.
+        pullDailyLogsFromRemoteTxt(silent: true);
+      }
+    }
   }
 
   Future<void> saveDailyLog(DailyLogbookEntry entry) async {
@@ -194,6 +230,59 @@ class LogbookViewModel extends ChangeNotifier {
     await _repository.deleteProject(id);
     _statusMessage = 'Project dihapus.';
     notifyListeners();
+  }
+
+  Future<void> saveWebSystem({
+    String? id,
+    required String name,
+    List<String> keywords = const [],
+    String description = '',
+  }) async {
+    final cleanedName = name.trim();
+    if (cleanedName.isEmpty) return;
+    final sys = WebAppSystemDefinition(
+      id: (id != null && id.isNotEmpty) ? id : 'sys_${_uuid.v4()}',
+      name: cleanedName,
+      keywords: keywords
+          .map((k) => k.trim())
+          .where((k) => k.isNotEmpty)
+          .toList(),
+      description: description.trim(),
+    );
+    await _repository.upsertWebSystem(sys);
+    _statusMessage = 'Sistem "$cleanedName" tersimpan.';
+    _errorMessage = null;
+    notifyListeners();
+  }
+
+  Future<void> deleteWebSystem(String id) async {
+    await _repository.deleteWebSystem(id);
+    _statusMessage = 'Sistem dihapus dari daftar.';
+    notifyListeners();
+  }
+
+  Future<void> setDistributionOverride(
+    String itemKey,
+    String? targetValue,
+  ) async {
+    await _repository.setDistributionOverride(itemKey, targetValue);
+    _statusMessage = targetValue == null
+        ? 'Kategori dikembalikan ke screening otomatis.'
+        : 'Kategori uraian kegiatan diperbarui.';
+    _errorMessage = null;
+    notifyListeners();
+  }
+
+  String formatDistributionRecap({
+    required String heading,
+    required List<DistributedActivityItem> items,
+    bool newestFirst = false,
+  }) {
+    return _distributionService.formatRecapText(
+      heading: heading,
+      items: items,
+      newestFirst: newestFirst,
+    );
   }
 
   Future<void> addProjectTimelineLog(
@@ -344,6 +433,41 @@ class LogbookViewModel extends ChangeNotifier {
       return null;
     } finally {
       _isSyncing = false;
+      notifyListeners();
+    }
+  }
+
+  Future<({int totalEntries, int syncedFromTxt, int localPending})?>
+  pullDailyLogsFromRemoteTxt({bool silent = false}) async {
+    if (!silent) {
+      _isSyncing = true;
+      _errorMessage = null;
+      _statusMessage = null;
+      notifyListeners();
+    }
+    try {
+      final res = await _repository.pullDailyLogsFromRemoteTxt();
+      if (!silent) {
+        final draftSuffix = res.localPending > 0
+            ? ' (${res.localPending} draf lokal tetap tersimpan)'
+            : '';
+        _statusMessage =
+            'Sinkron ${res.syncedFromTxt} tanggal dari ${githubSettings.txtFilePath}$draftSuffix.';
+      }
+      return (
+        totalEntries: res.totalEntries,
+        syncedFromTxt: res.syncedFromTxt,
+        localPending: res.localPending,
+      );
+    } catch (e) {
+      if (!silent) {
+        _errorMessage = e.toString();
+      }
+      return null;
+    } finally {
+      if (!silent) {
+        _isSyncing = false;
+      }
       notifyListeners();
     }
   }

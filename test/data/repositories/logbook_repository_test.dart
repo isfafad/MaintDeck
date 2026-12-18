@@ -258,5 +258,96 @@ Kendala lama.
       expect(pushedTree!.length, equals(1));
       expect(pushedTree!.first['path'], equals('Maganghub-logbook.md'));
     });
+
+    test('pullDailyLogsFromRemoteTxt loads all dates from GitHub .txt and preserves local pending drafts', () async {
+      const remoteTxt = '''23/09/26
+Uraian Aktifitas
+- Analisis awal sistem.
+
+Pembelajaran yang diperoleh
+Struktur codebase.
+
+Kendala yang dialami
+-
+
+24/09/26
+Uraian Aktivitas
+- Implementasi perbaikan bug.
+
+Pembelajaran yang Diperoleh
+Debugging cepat.
+
+Kendala yang Dialami
+Tidak ada.
+''';
+
+      final mockClient = MockClient((request) async {
+        final path = request.url.path;
+        if (request.method == 'GET' && path == '/repos/alice/maganghub') {
+          return http.Response(
+            jsonEncode({
+              'full_name': 'alice/maganghub',
+              'private': false,
+              'default_branch': 'main',
+            }),
+            200,
+          );
+        }
+        if (request.method == 'GET' &&
+            path == '/repos/alice/maganghub/contents/Maganghub-logbook.txt') {
+          return http.Response(
+            jsonEncode({
+              'content': base64Encode(utf8.encode(remoteTxt)),
+              'encoding': 'base64',
+            }),
+            200,
+          );
+        }
+        return http.Response('Unexpected ${request.method} $path', 500);
+      });
+
+      final repo = LogbookRepository(
+        localStore: InMemoryLogbookLocalStore(),
+        secretStore: InMemorySecretStore(),
+        githubApiService: GithubApiService(client: mockClient),
+      );
+      await repo.load();
+      await repo.saveGithubConfig(
+        settings: const GithubSettings(
+          owner: 'alice',
+          repo: 'maganghub',
+          branch: 'main',
+          txtFilePath: 'Maganghub-logbook.txt',
+        ),
+        token: 'ghp_test_token',
+      );
+
+      // Local pending draft on a newer date must be preserved after pull.
+      final draftDate = DateTime(2026, 12, 16);
+      await repo.upsertDailyLog(
+        DailyLogbookEntry(
+          id: 'local-draft-1',
+          date: draftDate,
+          activities: const ['Draf aktivitas lokal hari ini.'],
+          learning: 'Belajar hari ini.',
+          obstacles: '-',
+          createdAt: draftDate,
+          updatedAt: draftDate,
+        ),
+      );
+
+      final res = await repo.pullDailyLogsFromRemoteTxt();
+
+      expect(res.syncedFromTxt, equals(2));
+      expect(res.localPending, equals(1));
+      expect(res.totalEntries, equals(3));
+      expect(repo.bundle.dailyLogs, hasLength(3));
+      expect(repo.bundle.dailyLogs[0].date, equals(draftDate));
+      expect(repo.bundle.dailyLogs[0].syncStatus, equals(SyncStatus.pending));
+      expect(repo.bundle.dailyLogs[1].date, equals(DateTime(2026, 9, 24)));
+      expect(repo.bundle.dailyLogs[1].syncStatus, equals(SyncStatus.synced));
+      expect(repo.bundle.dailyLogs[2].date, equals(DateTime(2026, 9, 23)));
+      expect(repo.bundle.dailyLogs[2].syncStatus, equals(SyncStatus.synced));
+    });
   });
 }

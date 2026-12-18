@@ -3,12 +3,14 @@ import 'package:uuid/uuid.dart';
 import '../../domain/models/daily_logbook_entry.dart';
 import '../../domain/models/github_settings.dart';
 import '../../domain/models/logbook_bundle.dart';
+import '../../domain/models/logbook_distribution.dart';
 import '../../domain/models/maintenance_log.dart';
 import '../../domain/models/network_entry.dart';
 import '../../domain/models/project_entry.dart';
 import '../../domain/models/sync_status.dart';
 import '../services/github_api_service.dart';
 import '../services/local_storage_service.dart';
+import '../services/logbook_distribution_service.dart';
 import '../services/maganghub_formatter.dart';
 import '../services/secure_storage_service.dart';
 
@@ -34,7 +36,24 @@ class LogbookRepository {
   LogbookBundle get bundle => _bundle;
 
   Future<LogbookBundle> load() async {
-    _bundle = await _localStore.load();
+    final loaded = await _localStore.load();
+    // Automatically archive/backup any previously saved projects into `archivedProjects`
+    // so they remain safely stored on disk while hidden from the Distribution UI.
+    if (loaded.projects.isNotEmpty) {
+      final archivedById = <String, ProjectEntry>{
+        for (final p in loaded.archivedProjects) p.id: p,
+      };
+      for (final p in loaded.projects) {
+        archivedById[p.id] = p;
+      }
+      final migrated = loaded.copyWith(
+        projects: const [],
+        archivedProjects: archivedById.values.toList(),
+      );
+      await _saveBundle(migrated);
+      return _bundle;
+    }
+    _bundle = loaded;
     return _bundle;
   }
 
@@ -51,28 +70,12 @@ class LogbookRepository {
     } else {
       list.insert(0, updated);
     }
-    await _saveBundle(
-      LogbookBundle(
-        dailyLogs: list,
-        networks: _bundle.networks,
-        projects: _bundle.projects,
-        maintenanceLogs: _bundle.maintenanceLogs,
-        githubSettings: _bundle.githubSettings,
-      ),
-    );
+    await _saveBundle(_bundle.copyWith(dailyLogs: list));
   }
 
   Future<void> deleteDailyLog(String id) async {
     final list = _bundle.dailyLogs.where((e) => e.id != id).toList();
-    await _saveBundle(
-      LogbookBundle(
-        dailyLogs: list,
-        networks: _bundle.networks,
-        projects: _bundle.projects,
-        maintenanceLogs: _bundle.maintenanceLogs,
-        githubSettings: _bundle.githubSettings,
-      ),
-    );
+    await _saveBundle(_bundle.copyWith(dailyLogs: list));
   }
 
   Future<void> upsertNetwork(NetworkEntry entry) async {
@@ -88,28 +91,12 @@ class LogbookRepository {
     } else {
       list.insert(0, updatedEntry);
     }
-    await _saveBundle(
-      LogbookBundle(
-        dailyLogs: _bundle.dailyLogs,
-        networks: list,
-        projects: _bundle.projects,
-        maintenanceLogs: _bundle.maintenanceLogs,
-        githubSettings: _bundle.githubSettings,
-      ),
-    );
+    await _saveBundle(_bundle.copyWith(networks: list));
   }
 
   Future<void> deleteNetwork(String id) async {
     final list = _bundle.networks.where((e) => e.id != id).toList();
-    await _saveBundle(
-      LogbookBundle(
-        dailyLogs: _bundle.dailyLogs,
-        networks: list,
-        projects: _bundle.projects,
-        maintenanceLogs: _bundle.maintenanceLogs,
-        githubSettings: _bundle.githubSettings,
-      ),
-    );
+    await _saveBundle(_bundle.copyWith(networks: list));
   }
 
   Future<void> upsertProject(ProjectEntry entry) async {
@@ -125,28 +112,46 @@ class LogbookRepository {
     } else {
       list.insert(0, updatedEntry);
     }
-    await _saveBundle(
-      LogbookBundle(
-        dailyLogs: _bundle.dailyLogs,
-        networks: _bundle.networks,
-        projects: list,
-        maintenanceLogs: _bundle.maintenanceLogs,
-        githubSettings: _bundle.githubSettings,
-      ),
-    );
+    await _saveBundle(_bundle.copyWith(projects: list));
   }
 
   Future<void> deleteProject(String id) async {
     final list = _bundle.projects.where((e) => e.id != id).toList();
-    await _saveBundle(
-      LogbookBundle(
-        dailyLogs: _bundle.dailyLogs,
-        networks: _bundle.networks,
-        projects: list,
-        maintenanceLogs: _bundle.maintenanceLogs,
-        githubSettings: _bundle.githubSettings,
-      ),
-    );
+    await _saveBundle(_bundle.copyWith(projects: list));
+  }
+
+  Future<void> upsertWebSystem(WebAppSystemDefinition system) async {
+    final base = _bundle.webSystems.isNotEmpty
+        ? [..._bundle.webSystems]
+        : [...LogbookDistributionService.defaultWebSystems];
+    final index = base.indexWhere((e) => e.id == system.id);
+    if (index >= 0) {
+      base[index] = system;
+    } else {
+      base.add(system);
+    }
+    await _saveBundle(_bundle.copyWith(webSystems: base));
+  }
+
+  Future<void> deleteWebSystem(String id) async {
+    final base = _bundle.webSystems.isNotEmpty
+        ? [..._bundle.webSystems]
+        : [...LogbookDistributionService.defaultWebSystems];
+    final updated = base.where((e) => e.id != id).toList();
+    await _saveBundle(_bundle.copyWith(webSystems: updated));
+  }
+
+  Future<void> setDistributionOverride(
+    String itemKey,
+    String? targetValue,
+  ) async {
+    final updated = Map<String, String>.from(_bundle.distributionOverrides);
+    if (targetValue == null || targetValue.trim().isEmpty) {
+      updated.remove(itemKey);
+    } else {
+      updated[itemKey] = targetValue.trim();
+    }
+    await _saveBundle(_bundle.copyWith(distributionOverrides: updated));
   }
 
   Future<void> upsertMaintenanceLog(MaintenanceLog entry) async {
@@ -162,28 +167,12 @@ class LogbookRepository {
     } else {
       list.insert(0, updatedEntry);
     }
-    await _saveBundle(
-      LogbookBundle(
-        dailyLogs: _bundle.dailyLogs,
-        networks: _bundle.networks,
-        projects: _bundle.projects,
-        maintenanceLogs: list,
-        githubSettings: _bundle.githubSettings,
-      ),
-    );
+    await _saveBundle(_bundle.copyWith(maintenanceLogs: list));
   }
 
   Future<void> deleteMaintenanceLog(String id) async {
     final list = _bundle.maintenanceLogs.where((e) => e.id != id).toList();
-    await _saveBundle(
-      LogbookBundle(
-        dailyLogs: _bundle.dailyLogs,
-        networks: _bundle.networks,
-        projects: _bundle.projects,
-        maintenanceLogs: list,
-        githubSettings: _bundle.githubSettings,
-      ),
-    );
+    await _saveBundle(_bundle.copyWith(maintenanceLogs: list));
   }
 
   Future<void> saveGithubConfig({
@@ -199,15 +188,7 @@ class LogbookRepository {
       }
     }
 
-    await _saveBundle(
-      LogbookBundle(
-        dailyLogs: _bundle.dailyLogs,
-        networks: _bundle.networks,
-        projects: _bundle.projects,
-        maintenanceLogs: _bundle.maintenanceLogs,
-        githubSettings: settings,
-      ),
-    );
+    await _saveBundle(_bundle.copyWith(githubSettings: settings));
   }
 
   Future<String?> readGithubToken() => _secretStore.readGithubToken();
@@ -288,18 +269,13 @@ class LogbookRepository {
       );
 
       final pushedIds = pendingEntries.map((e) => e.id).toSet();
+      final reconciledLogs = _reconcileDailyLogsWithTxt(
+        updatedTxt,
+        pushedLocalIds: pushedIds,
+      );
       await _saveBundle(
-        LogbookBundle(
-          dailyLogs: _bundle.dailyLogs
-              .map(
-                (e) => pushedIds.contains(e.id)
-                    ? e.copyWith(syncStatus: SyncStatus.synced)
-                    : e,
-              )
-              .toList(),
-          networks: _bundle.networks,
-          projects: _bundle.projects,
-          maintenanceLogs: _bundle.maintenanceLogs,
+        _bundle.copyWith(
+          dailyLogs: reconciledLogs,
           githubSettings: ctx.settings.copyWith(
             branch: ctx.branch,
             lastSyncedAt: DateTime.now(),
@@ -313,6 +289,37 @@ class LogbookRepository {
       await _markPendingDailyAsFailed();
       rethrow;
     }
+  }
+
+  /// Fetches `Maganghub-logbook.txt` from GitHub, parses every date entry,
+  /// and reconciles local `dailyLogs` so all dates from `.txt` appear in the app
+  /// while preserving any unsynced local drafts.
+  Future<({int totalEntries, int syncedFromTxt, int localPending, String txtContent})>
+  pullDailyLogsFromRemoteTxt() async {
+    final ctx = await _resolveGithubContext();
+    final remoteTxt = await _readRequiredRemoteTxt(ctx);
+    final parsedRemote = _formatter.parseTxtToEntries(remoteTxt);
+    final reconciled = _reconcileDailyLogsWithTxt(remoteTxt);
+    final pendingCount = reconciled
+        .where((e) => e.syncStatus != SyncStatus.synced)
+        .length;
+
+    await _saveBundle(
+      _bundle.copyWith(
+        dailyLogs: reconciled,
+        githubSettings: ctx.settings.copyWith(
+          branch: ctx.branch,
+          lastSyncedAt: DateTime.now(),
+        ),
+      ),
+    );
+
+    return (
+      totalEntries: reconciled.length,
+      syncedFromTxt: parsedRemote.length,
+      localPending: pendingCount,
+      txtContent: remoteTxt,
+    );
   }
 
   /// Fetches `Maganghub-logbook.txt` from GitHub and regenerates `.md` to match all its contents.
@@ -331,12 +338,11 @@ class LogbookRepository {
       commitMessage: 'docs: sinkronkan ${ctx.mdPath} dari seluruh isi ${ctx.txtPath}',
     );
 
+    final reconciled = _reconcileDailyLogsWithTxt(remoteTxt);
+
     await _saveBundle(
-      LogbookBundle(
-        dailyLogs: _bundle.dailyLogs,
-        networks: _bundle.networks,
-        projects: _bundle.projects,
-        maintenanceLogs: _bundle.maintenanceLogs,
+      _bundle.copyWith(
+        dailyLogs: reconciled,
         githubSettings: ctx.settings.copyWith(
           branch: ctx.branch,
           alsoGenerateMarkdown: true,
@@ -357,6 +363,63 @@ class LogbookRepository {
       txtContent: remoteTxt,
       mdContent: _formatter.convertTxtToMarkdown(remoteTxt),
     );
+  }
+
+  List<DailyLogbookEntry> _reconcileDailyLogsWithTxt(
+    String txtContent, {
+    Set<String> pushedLocalIds = const {},
+  }) {
+    final remoteEntries = _formatter.parseTxtToEntries(txtContent);
+    if (remoteEntries.isEmpty) {
+      return _bundle.dailyLogs
+          .map(
+            (e) => pushedLocalIds.contains(e.id)
+                ? e.copyWith(syncStatus: SyncStatus.synced)
+                : e,
+          )
+          .toList();
+    }
+
+    // Preserve local projectId / networkId links by calendar day.
+    final localByDate = <String, DailyLogbookEntry>{};
+    for (final local in _bundle.dailyLogs) {
+      localByDate.putIfAbsent(_formatter.dateKey(local.date), () => local);
+    }
+
+    final remoteFormattedSet = remoteEntries
+        .map((e) => _formatter.formatEntryTxt(e).trim())
+        .toSet();
+
+    final remainingPending = <DailyLogbookEntry>[];
+    for (final local in _bundle.dailyLogs) {
+      if (pushedLocalIds.contains(local.id)) continue;
+      if (local.syncStatus == SyncStatus.synced) continue;
+      final formattedLocal = _formatter.formatEntryTxt(local).trim();
+      if (remoteFormattedSet.contains(formattedLocal)) continue;
+      remainingPending.add(local);
+    }
+
+    final pendingDateKeys = remainingPending
+        .map((e) => _formatter.dateKey(e.date))
+        .toSet();
+
+    final merged = <DailyLogbookEntry>[...remainingPending];
+    for (final remote in remoteEntries) {
+      final key = _formatter.dateKey(remote.date);
+      // If user has a local pending edit for this exact date, show the draft
+      // instead of duplicating the same date in the list.
+      if (pendingDateKeys.contains(key)) continue;
+      final prevLocal = localByDate[key];
+      merged.add(
+        remote.copyWith(
+          projectId: prevLocal?.projectId,
+          networkId: prevLocal?.networkId,
+        ),
+      );
+    }
+
+    merged.sort((a, b) => b.date.compareTo(a.date));
+    return merged;
   }
 
   Future<
@@ -573,19 +636,18 @@ class LogbookRepository {
     ];
 
     await _saveBundle(
-      LogbookBundle(
+      _bundle.copyWith(
         dailyLogs: [...dailyLogs, ..._bundle.dailyLogs],
         networks: [...networks, ..._bundle.networks],
-        projects: [...projects, ..._bundle.projects],
+        archivedProjects: [...projects, ..._bundle.archivedProjects],
         maintenanceLogs: [...maintenanceLogs, ..._bundle.maintenanceLogs],
-        githubSettings: _bundle.githubSettings,
       ),
     );
   }
 
   Future<void> _markPendingDailyAsFailed() async {
     await _saveBundle(
-      LogbookBundle(
+      _bundle.copyWith(
         dailyLogs: _bundle.dailyLogs
             .map(
               (e) => e.syncStatus == SyncStatus.pending
@@ -593,10 +655,6 @@ class LogbookRepository {
                   : e,
             )
             .toList(),
-        networks: _bundle.networks,
-        projects: _bundle.projects,
-        maintenanceLogs: _bundle.maintenanceLogs,
-        githubSettings: _bundle.githubSettings,
       ),
     );
   }

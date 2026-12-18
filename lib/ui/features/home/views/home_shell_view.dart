@@ -8,7 +8,7 @@ import '../../logbook/views/daily_logbook_tab.dart';
 import '../../maintenance/views/maintenance_form_sheet.dart';
 import '../../networks/views/network_form_sheet.dart';
 import '../../networks/views/networks_tab.dart';
-import '../../projects/views/project_form_sheet.dart';
+import '../../projects/views/distribution_detail_views.dart';
 import '../../projects/views/projects_tab.dart';
 import 'dashboard_tab.dart';
 
@@ -36,14 +36,14 @@ class _HomeShellViewState extends State<HomeShellView> {
     'MaintDeck',
     'Logbook & Perawatan',
     'Wi-Fi / Access Point',
-    'Project & Capaian',
+    'Distribusi & Project',
   ];
 
   static const _subtitles = [
     'Engineering & Maganghub Companion',
     'Catatan aktivitas harian & riwayat alat',
     'Simpan SSID & sandi perangkat lokal',
-    'Pantau progres & hasil kerja tuntas',
+    'Screening otomatis uraian dari Logbook',
   ];
 
   @override
@@ -247,7 +247,7 @@ class _HomeShellViewState extends State<HomeShellView> {
     return switch (_currentIndex) {
       1 => 'Tambah Log',
       2 => 'Tambah AP',
-      3 => 'Project Baru',
+      3 => 'Tambah Sistem',
       _ => 'Catat Baru',
     };
   }
@@ -259,7 +259,7 @@ class _HomeShellViewState extends State<HomeShellView> {
       case 2:
         NetworkFormSheet.show(context, viewModel: widget.viewModel);
       case 3:
-        ProjectFormSheet.show(context, viewModel: widget.viewModel);
+        showWebSystemFormDialog(context, viewModel: widget.viewModel);
       default:
         _showQuickCreateMenu(context);
     }
@@ -345,13 +345,13 @@ class _HomeShellViewState extends State<HomeShellView> {
               ),
               const SizedBox(height: 8),
               _SheetOptionTile(
-                icon: Icons.assignment_turned_in_rounded,
+                icon: Icons.web_rounded,
                 color: AppTheme.accentEmerald,
-                title: 'Catat Project & Capaian',
-                subtitle: 'Timeline pengerjaan & daftar tuntas',
+                title: 'Tambah Sistem Web/Aplikasi',
+                subtitle: 'Daftarkan sistem untuk screening Distribusi',
                 onTap: () {
                   Navigator.of(ctx).pop();
-                  ProjectFormSheet.show(context, viewModel: widget.viewModel);
+                  showWebSystemFormDialog(context, viewModel: widget.viewModel);
                 },
               ),
               const SizedBox(height: 8),

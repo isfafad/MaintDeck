@@ -135,5 +135,91 @@ Uraian Aktivitas
       expect(md, contains('## 24/09/26'));
       expect(md, isNot(contains('[TIDAK COMMIT SESUAI HARI]')));
     });
+
+    test('parses multi-date Maganghub .txt into structured DailyLogbookEntry list', () {
+      const multiDateTxt = '''23/09/26
+Uraian Aktifitas
+- Menganalisis kode sistem cpb.
+- Memetakan alur routing controller.
+
+Pembelajaran yang diperoleh
+Pemahaman teknis bertambah.
+Struktur MVC lebih mudah dibaca.
+
+Kendala yang dialami
+Passing data Laravel.
+
+24/09/26 [TIDAK COMMIT SESUAI HARI]
+Uraian Aktivitas
+- Menganalisa kode sistem cpb pada bagian edit.
+''';
+
+      final parsed = formatter.parseTxtToEntries(multiDateTxt);
+
+      expect(parsed, hasLength(2));
+      expect(parsed[0].date, equals(DateTime(2026, 9, 23)));
+      expect(parsed[0].activities, equals([
+        'Menganalisis kode sistem cpb.',
+        'Memetakan alur routing controller.',
+      ]));
+      expect(
+        parsed[0].learning,
+        equals('Pemahaman teknis bertambah.\nStruktur MVC lebih mudah dibaca.'),
+      );
+      expect(parsed[0].obstacles, equals('Passing data Laravel.'));
+      expect(parsed[0].dateNote, isNull);
+
+      expect(parsed[1].date, equals(DateTime(2026, 9, 24)));
+      expect(parsed[1].dateNote, equals('[TIDAK COMMIT SESUAI HARI]'));
+      expect(
+        parsed[1].activities,
+        equals(['Menganalisa kode sistem cpb pada bagian edit.']),
+      );
+      expect(parsed[1].learning, isEmpty);
+      expect(parsed[1].obstacles, isEmpty);
+    });
+
+    test('updates existing date block in-place instead of duplicating date in .txt', () {
+      const existingTxt = '''24/11/26
+Uraian Aktivitas
+- Aktivitas awal.
+
+Pembelajaran yang Diperoleh
+Belajar awal.
+
+Kendala yang Dialami
+Kendala awal.
+
+25/11/26
+Uraian Aktivitas
+- Aktivitas hari kedua.
+
+Pembelajaran yang Diperoleh
+Belajar hari kedua.
+
+Kendala yang Dialami
+-
+''';
+
+      final edited = DailyLogbookEntry(
+        id: 'txt_2026-11-24',
+        date: DateTime(2026, 11, 24),
+        activities: const ['Aktivitas 24/11 diperbarui.'],
+        learning: 'Belajar diperbarui.',
+        obstacles: 'Tidak ada.',
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final updated = formatter.appendEntriesToTxt(
+        existingContent: existingTxt,
+        entries: [edited],
+      );
+
+      expect(RegExp(r'24/11/26').allMatches(updated).length, equals(1));
+      expect(updated, contains('Aktivitas 24/11 diperbarui.'));
+      expect(updated, contains('25/11/26'));
+      expect(updated, contains('Aktivitas hari kedua.'));
+    });
   });
 }

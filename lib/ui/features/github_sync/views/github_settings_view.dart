@@ -313,6 +313,15 @@ class _GithubSettingsViewState extends State<GithubSettingsView> {
                           ),
                         ),
                         const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.tonalIcon(
+                            onPressed: isSyncing ? null : _pullFromTxt,
+                            icon: const Icon(Icons.cloud_download_outlined),
+                            label: const Text('Tarik Semua Tanggal dari .txt'),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
                         Row(
                           children: [
                             Expanded(
@@ -378,6 +387,11 @@ class _GithubSettingsViewState extends State<GithubSettingsView> {
   Future<void> _pushNow() async {
     await _saveOnly();
     await widget.viewModel.pushToGithub(commitMessage: _commitMsgCtrl.text);
+  }
+
+  Future<void> _pullFromTxt() async {
+    await _saveOnly();
+    await widget.viewModel.pullDailyLogsFromRemoteTxt();
   }
 
   Future<void> _syncMdFromTxt() async {

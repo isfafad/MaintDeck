@@ -8,6 +8,7 @@ class DailyLogbookEntry {
     required this.activities,
     required this.learning,
     required this.obstacles,
+    this.dateNote,
     this.projectId,
     this.networkId,
     required this.createdAt,
@@ -20,6 +21,7 @@ class DailyLogbookEntry {
   final List<String> activities;
   final String learning;
   final String obstacles;
+  final String? dateNote;
   final String? projectId;
   final String? networkId;
   final DateTime createdAt;
@@ -32,6 +34,8 @@ class DailyLogbookEntry {
     List<String>? activities,
     String? learning,
     String? obstacles,
+    String? dateNote,
+    bool clearDateNote = false,
     String? projectId,
     bool clearProjectId = false,
     String? networkId,
@@ -46,6 +50,7 @@ class DailyLogbookEntry {
       activities: activities ?? this.activities,
       learning: learning ?? this.learning,
       obstacles: obstacles ?? this.obstacles,
+      dateNote: clearDateNote ? null : (dateNote ?? this.dateNote),
       projectId: clearProjectId ? null : (projectId ?? this.projectId),
       networkId: clearNetworkId ? null : (networkId ?? this.networkId),
       createdAt: createdAt ?? this.createdAt,
@@ -61,6 +66,7 @@ class DailyLogbookEntry {
       'activities': activities,
       'learning': learning,
       'obstacles': obstacles,
+      if (dateNote != null && dateNote!.isNotEmpty) 'dateNote': dateNote,
       'projectId': projectId,
       'networkId': networkId,
       'createdAt': createdAt.toIso8601String(),
@@ -77,6 +83,7 @@ class DailyLogbookEntry {
       activities: rawActivities.map((e) => e.toString()).toList(),
       learning: json['learning'] as String? ?? '',
       obstacles: json['obstacles'] as String? ?? '',
+      dateNote: json['dateNote'] as String?,
       projectId: json['projectId'] as String?,
       networkId: json['networkId'] as String?,
       createdAt: DateTime.parse(json['createdAt'] as String),
